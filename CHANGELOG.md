@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+- **Added**
+  - (placeholder)
+
+- **Changed**
+  - (placeholder)
+
+- **Fixed**
+  - (placeholder)
+
+- **Security**
+  - (placeholder)
+
+## [0.8.8] - 2026-12-06
+
 - Refresh npm dependency lockfile to current supported stable versions (weekly maintenance, 2026-12-06).
 
 - **Added**
@@ -872,3 +886,4 @@ All notable changes to this project are documented in this file.
 [0.8.5]: https://github.com/Plasius-LTD/learning/releases/tag/v0.8.5
 [0.8.6]: https://github.com/Plasius-LTD/learning/releases/tag/v0.8.6
 [0.8.7]: https://github.com/Plasius-LTD/learning/releases/tag/v0.8.7
+[0.8.8]: https://github.com/Plasius-LTD/learning/releases/tag/v0.8.8
