@@ -1,6 +1,6 @@
 {
   "name": "@plasius/learning",
-  "version": "0.8.8",
+  "version": "0.8.9",
   "description": "Versioned learning module, assessment, entitlement, and reward contracts for the Plasius ecosystem",
   "type": "module",
   "sideEffects": false,
