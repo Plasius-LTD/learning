@@ -154,17 +154,38 @@ const IDENTIFIER_PATTERN = /^(?:account|approval|publication|snapshot)_[A-Za-z0-
 const VERSION_PATTERN = /^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$/u;
 const RANDOM_SLUG_PATTERN = /^[A-Za-z0-9_-]{40,128}$/u;
 
-function validDate(value: string): boolean {
-  return typeof value === "string" && Number.isFinite(Date.parse(value));
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// The public model is closed even when a host stores extra private envelope metadata.
+function exactKeys(value: unknown, keys: readonly string[]): boolean {
+  return record(value) && Reflect.ownKeys(value).length === keys.length
+    && keys.every((key) => Object.hasOwn(value, key));
+}
+
+function matches(pattern: RegExp, value: unknown): boolean {
+  return typeof value === "string" && pattern.test(value);
+}
+
+function timestamp(value: unknown): number {
+  return typeof value === "string" ? Date.parse(value) : Number.NaN;
+}
+
+function validDate(value: unknown): boolean {
+  return Number.isFinite(timestamp(value));
 }
 
 function allSafetyChecksPresent(scan: StaticProjectSafetyScanV1): boolean {
   if (!Array.isArray(scan.checks) || scan.checks.length !== STATIC_PROJECT_SAFETY_CHECK_IDS_V1.length) {
     return false;
   }
-  const supplied = new Set(scan.checks.map((check) => check.id));
-  return STATIC_PROJECT_SAFETY_CHECK_IDS_V1.every((id) => supplied.has(id))
-    && scan.checks.every((check) => check.passed === true);
+  const supplied = new Set<StaticProjectSafetyCheckIdV1>();
+  for (const check of scan.checks) {
+    if (!check || check.passed !== true) return false;
+    supplied.add(check.id);
+  }
+  return STATIC_PROJECT_SAFETY_CHECK_IDS_V1.every((id) => supplied.has(id));
 }
 
 function safeAdventureRender(value: AdventureMissionPlannerSafeRenderV1): boolean {
@@ -172,18 +193,24 @@ function safeAdventureRender(value: AdventureMissionPlannerSafeRenderV1): boolea
   const titles = ["Find the moon crystal", "Guide the lost firefly", "Map the coral garden"];
   const days = ["Saturday", "Sunday", "School holiday"];
   const messages = ["Choose a day", "Add a mission title", "Mission ready!"];
-  return headings.includes(value.heading)
+  return exactKeys(value, [
+    "kind", "heading", "missions", "validationMessage", "savedAcrossRestart", "accessibleSummaryEnabled",
+  ])
+    && headings.includes(value.heading)
     && Array.isArray(value.missions)
     && value.missions.length >= 1
     && value.missions.length <= 3
-    && value.missions.every((mission) => titles.includes(mission.title) && days.includes(mission.day))
+    && Reflect.ownKeys(value.missions).length === value.missions.length + 1
+    && Array.from(value.missions).every((mission) => exactKeys(mission, ["title", "day"])
+      && titles.includes(mission.title) && days.includes(mission.day))
     && messages.includes(value.validationMessage)
     && value.savedAcrossRestart === true
     && value.accessibleSummaryEnabled === true;
 }
 
 function safeCreatureRender(value: CreatureCareDashboardSafeRenderV1): boolean {
-  return ["Moon Moth", "Cloud Cat", "Pebble Dragon"].includes(value.creature)
+  return exactKeys(value, ["kind", "creature", "status", "timerSeconds", "layout", "reducedMotion"])
+    && ["Moon Moth", "Cloud Cat", "Pebble Dragon"].includes(value.creature)
     && ["Resting", "Ready to play", "Snack time"].includes(value.status)
     && [5, 10, 15].includes(value.timerSeconds)
     && ["single", "cosy-grid", "wide-grid"].includes(value.layout)
@@ -191,7 +218,10 @@ function safeCreatureRender(value: CreatureCareDashboardSafeRenderV1): boolean {
 }
 
 function safeRobotRender(value: RobotMissionControlSafeRenderV1): boolean {
-  return ["scan", "hold-position", "return-to-base"].includes(value.command)
+  return exactKeys(value, [
+    "kind", "command", "safetyConfirmed", "telemetryRate", "chartMode", "serialSimulation", "state",
+  ])
+    && ["scan", "hold-position", "return-to-base"].includes(value.command)
     && value.safetyConfirmed === true
     && [1, 2, 4].includes(value.telemetryRate)
     && ["line", "bars", "text-only"].includes(value.chartMode)
@@ -204,19 +234,20 @@ export function validateStaticProjectSnapshot(
   value: StaticProjectSnapshotV1,
 ): StaticProjectContractIssueV1[] {
   const issues: StaticProjectContractIssueV1[] = [];
+  if (!record(value)) return ["invalid-schema-version"];
   if (value.schemaVersion !== "1") issues.push("invalid-schema-version");
   if (value.contractVersion !== STATIC_PROJECT_PUBLISHING_CONTRACT_VERSION_V1) {
     issues.push("invalid-contract-version");
   }
-  if (!IDENTIFIER_PATTERN.test(value.snapshotId) || !IDENTIFIER_PATTERN.test(value.subjectAccountId)) {
+  if (!matches(IDENTIFIER_PATTERN, value.snapshotId) || !matches(IDENTIFIER_PATTERN, value.subjectAccountId)) {
     issues.push("invalid-identifier");
   }
-  if (!value.moduleId.startsWith("junior-coder.") || value.moduleId !== `junior-coder.${value.moduleSlug}`) {
+  if (typeof value.moduleSlug !== "string" || value.moduleId !== `junior-coder.${value.moduleSlug}`) {
     issues.push("invalid-module");
   }
-  if (!VERSION_PATTERN.test(value.moduleVersion)) issues.push("invalid-version");
-  if (!DIGEST_PATTERN.test(value.sourceDigest)) issues.push("invalid-source-digest");
-  if (!DIGEST_PATTERN.test(value.snapshotDigest)) issues.push("invalid-snapshot-digest");
+  if (!matches(VERSION_PATTERN, value.moduleVersion)) issues.push("invalid-version");
+  if (!matches(DIGEST_PATTERN, value.sourceDigest)) issues.push("invalid-source-digest");
+  if (!matches(DIGEST_PATTERN, value.snapshotDigest)) issues.push("invalid-snapshot-digest");
   if (!Number.isInteger(value.sourceCharacterCount)
     || value.sourceCharacterCount < 1
     || value.sourceCharacterCount > STATIC_PROJECT_MAX_SOURCE_CHARACTERS_V1) {
@@ -228,7 +259,7 @@ export function validateStaticProjectSnapshot(
     issues.push("assessment-score-incomplete");
   }
   if (value.mandatorySafetyPassed !== true) issues.push("mandatory-safety-missing");
-  if (value.scan?.passed !== true || value.scan?.scannerVersion !== STATIC_PROJECT_SCANNER_VERSION_V1) {
+  if (value.scan?.schemaVersion !== "1" || value.scan.passed !== true || value.scan?.scannerVersion !== STATIC_PROJECT_SCANNER_VERSION_V1) {
     issues.push("scan-not-passed");
   }
   if (!value.scan || !allSafetyChecksPresent(value.scan)) issues.push("scan-checks-incomplete");
@@ -255,13 +286,14 @@ export function validateStaticProjectGuardianApproval(
   value: StaticProjectGuardianApprovalV1,
 ): StaticProjectContractIssueV1[] {
   const issues: StaticProjectContractIssueV1[] = [];
+  if (!record(value)) return ["invalid-schema-version"];
   if (value.schemaVersion !== "1") issues.push("invalid-schema-version");
-  if (!IDENTIFIER_PATTERN.test(value.approvalId)
-    || !IDENTIFIER_PATTERN.test(value.snapshotId)
-    || !IDENTIFIER_PATTERN.test(value.guardianActorAccountId)) {
+  if (!matches(IDENTIFIER_PATTERN, value.approvalId)
+    || !matches(IDENTIFIER_PATTERN, value.snapshotId)
+    || !matches(IDENTIFIER_PATTERN, value.guardianActorAccountId)) {
     issues.push("invalid-identifier");
   }
-  if (!DIGEST_PATTERN.test(value.snapshotDigest)) issues.push("invalid-snapshot-digest");
+  if (!matches(DIGEST_PATTERN, value.snapshotDigest)) issues.push("invalid-snapshot-digest");
   if (value.statementVersion !== STATIC_PROJECT_APPROVAL_STATEMENT_VERSION_V1) {
     issues.push("invalid-approval-statement");
   }
@@ -276,39 +308,104 @@ export function assertValidStaticProjectGuardianApproval(
   if (issues.length > 0) throw new Error(`Invalid static project approval: ${issues.join(", ")}`);
 }
 
-export function validateStaticProjectPublication(
+function validatePublicationFields(
   value: StaticProjectPublicationV1,
 ): StaticProjectContractIssueV1[] {
   const issues: StaticProjectContractIssueV1[] = [];
+  if (!record(value)) return ["invalid-schema-version"];
   if (value.schemaVersion !== "1") issues.push("invalid-schema-version");
-  if (!IDENTIFIER_PATTERN.test(value.publicationId)
-    || !IDENTIFIER_PATTERN.test(value.snapshotId)
-    || !IDENTIFIER_PATTERN.test(value.approvalId)) {
+  if (!matches(IDENTIFIER_PATTERN, value.publicationId)
+    || !matches(IDENTIFIER_PATTERN, value.snapshotId)
+    || !matches(IDENTIFIER_PATTERN, value.approvalId)) {
     issues.push("invalid-identifier");
   }
-  if (!DIGEST_PATTERN.test(value.snapshotDigest)) issues.push("invalid-snapshot-digest");
-  if (!RANDOM_SLUG_PATTERN.test(value.randomSlug)) issues.push("invalid-random-slug");
+  if (!matches(DIGEST_PATTERN, value.snapshotDigest)) issues.push("invalid-snapshot-digest");
+  if (!matches(RANDOM_SLUG_PATTERN, value.randomSlug)) issues.push("invalid-random-slug");
   let parsedUrl: URL | undefined;
   try {
-    parsedUrl = new URL(value.publicUrl);
+    if (typeof value.publicUrl === "string") parsedUrl = new URL(value.publicUrl);
   } catch {
     parsedUrl = undefined;
   }
   if (!parsedUrl || parsedUrl.protocol !== "https:" || parsedUrl.username || parsedUrl.password) {
     issues.push("invalid-public-url");
   }
-  if (!parsedUrl?.pathname.endsWith(`/${value.randomSlug}`)) issues.push("public-url-slug-mismatch");
-  if (value.state !== "published") issues.push("published-state-required");
-  if (!validDate(value.publishedAt)) issues.push("invalid-published-at");
-  if (!validDate(value.expiresAt)
-    || (validDate(value.publishedAt) && Date.parse(value.expiresAt) <= Date.parse(value.publishedAt))) {
-    issues.push("invalid-publication-expiry");
+  if (typeof value.randomSlug !== "string" || !parsedUrl?.pathname.endsWith(`/${value.randomSlug}`)) {
+    issues.push("public-url-slug-mismatch");
   }
-  if ((value.renewedAt !== undefined && !validDate(value.renewedAt))
-    || (value.unpublishedAt !== undefined && !validDate(value.unpublishedAt))) {
+  const published = timestamp(value.publishedAt);
+  const expires = timestamp(value.expiresAt);
+  const renewed = value.renewedAt === undefined ? published : timestamp(value.renewedAt);
+  if (!Number.isFinite(published)) issues.push("invalid-published-at");
+  if (!Number.isFinite(expires) || expires <= published) issues.push("invalid-publication-expiry");
+  if (value.renewedAt !== undefined
+    && (!Number.isFinite(renewed) || renewed < published || renewed >= expires)) {
+    issues.push("invalid-lifecycle-timestamp");
+  }
+  if (value.state === "unpublished") {
+    // A withdrawal marker can supersede an already expired link.
+    const withdrawn = timestamp(value.unpublishedAt);
+    if (!Number.isFinite(withdrawn) || withdrawn < renewed) {
+      issues.push("invalid-lifecycle-timestamp");
+    }
+  } else if (value.unpublishedAt !== undefined) {
     issues.push("invalid-lifecycle-timestamp");
   }
   return [...new Set(issues)];
+}
+
+/** Preserve the published-only contract. Hosts must separately check expiry and withdrawal. */
+export function validateStaticProjectPublication(
+  value: StaticProjectPublicationV1,
+): StaticProjectContractIssueV1[] {
+  const issues = validatePublicationFields(value);
+  if (value?.state !== "published") issues.push("published-state-required");
+  return issues;
+}
+
+/** Additional failures when validating historical records and their immutable links. */
+export type StaticProjectPublicationEvidenceIssueV1 = StaticProjectContractIssueV1
+  | "invalid-publication-state"
+  | "snapshot-id-mismatch"
+  | "snapshot-digest-mismatch"
+  | "approval-id-mismatch";
+
+/** Validate a stored lifecycle record, including terminal states, without consulting a clock. */
+export function validateStaticProjectPublicationRecord(
+  value: StaticProjectPublicationV1,
+): StaticProjectPublicationEvidenceIssueV1[] {
+  const issues: StaticProjectPublicationEvidenceIssueV1[] = validatePublicationFields(value);
+  if (!["published", "expired", "unpublished"].includes(value?.state)) {
+    issues.push("invalid-publication-state");
+  }
+  return issues;
+}
+
+/** Validate all three records and their bindings. A valid history does not authorize serving. */
+export function validateStaticProjectPublicationEvidence(
+  snapshot: StaticProjectSnapshotV1,
+  approval: StaticProjectGuardianApprovalV1,
+  publication: StaticProjectPublicationV1,
+): StaticProjectPublicationEvidenceIssueV1[] {
+  const issues = new Set<StaticProjectPublicationEvidenceIssueV1>([
+    ...validateStaticProjectSnapshot(snapshot),
+    ...validateStaticProjectGuardianApproval(approval),
+    ...validateStaticProjectPublicationRecord(publication),
+  ]);
+  if (issues.size > 0) return [...issues];
+  if (snapshot.snapshotId !== approval.snapshotId || snapshot.snapshotId !== publication.snapshotId) {
+    issues.add("snapshot-id-mismatch");
+  }
+  if (snapshot.snapshotDigest !== approval.snapshotDigest
+    || snapshot.snapshotDigest !== publication.snapshotDigest) {
+    issues.add("snapshot-digest-mismatch");
+  }
+  if (approval.approvalId !== publication.approvalId) issues.add("approval-id-mismatch");
+  if (timestamp(snapshot.createdAt) > timestamp(approval.approvedAt)
+    || timestamp(approval.approvedAt) > timestamp(publication.publishedAt)) {
+    issues.add("invalid-lifecycle-timestamp");
+  }
+  return [...issues];
 }
 
 export function assertValidStaticProjectPublication(value: StaticProjectPublicationV1): void {

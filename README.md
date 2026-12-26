@@ -237,13 +237,19 @@ consumer responsibilities. A public renderer must consume the allow-listed
 
 ```ts
 import {
-  assertValidStaticProjectGuardianApproval,
+  validateStaticProjectPublicationEvidence,
+  validateStaticProjectPublicationRecord,
   assertValidStaticProjectPublication,
-  assertValidStaticProjectSnapshot,
 } from "@plasius/learning";
 
-assertValidStaticProjectSnapshot(snapshot);
-assertValidStaticProjectGuardianApproval(approval);
+// A record can be valid history even after expiry or withdrawal.
+const historyIssues = validateStaticProjectPublicationRecord(publication);
+
+// Validate the three records together before relying on their links.
+const issues = validateStaticProjectPublicationEvidence(snapshot, approval, publication);
+if (issues.length) throw new Error(issues.join(", "));
+
+// For an active pointer the original published-only check still applies.
 assertValidStaticProjectPublication(publication);
 ```
 
@@ -251,6 +257,14 @@ The version-one contract supports the three launch web projects, requires a
 score of at least 80 plus mandatory safety evidence, records all eight scanner
 checks, binds adult approval to the exact snapshot digest, and requires an
 unlisted HTTPS URL with a random slug and explicit expiry.
+
+Only the exact public render fields are accepted, including each mission's
+title and day. Keep private metadata outside the render model. Evidence
+validation checks record shapes, snapshot IDs and digests, approval ID and
+event ordering. The host must independently verify the digest against trusted
+content, Guardian authority, current time, expiry and withdrawal markers.
+No validator alone grants permission to serve a page. See the
+[lifecycle rules](docs/design/junior-coder-static-project-publishing.md).
 
 ## Validate mission authoring
 

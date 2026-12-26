@@ -10,6 +10,8 @@ import {
   assertValidStaticProjectSnapshot,
   validateStaticProjectGuardianApproval,
   validateStaticProjectPublication,
+  validateStaticProjectPublicationRecord,
+  validateStaticProjectPublicationEvidence,
   validateStaticProjectSnapshot,
   type StaticProjectGuardianApprovalV1,
   type StaticProjectPublicationV1,
@@ -157,5 +159,122 @@ describe("static project publishing contracts", () => {
         "published-state-required",
       ]),
     );
+  });
+});
+
+describe("static project evidence boundaries", () => {
+  const renewedAt = "2026-08-15T00:00:00Z";
+  const unpublishedAt = "2026-08-16T00:00:00Z";
+  const earlier = "2026-08-01T00:00:00Z";
+
+  it("rejects extra render data in every variant and nested mission entries", () => {
+    const models: StaticProjectSnapshotV1["renderModel"][] = [
+      snapshot().renderModel,
+      { kind: "creature-care-dashboard", creature: "Moon Moth", status: "Resting",
+        timerSeconds: 5, layout: "single", reducedMotion: true },
+      { kind: "robot-mission-control", command: "scan", safetyConfirmed: true,
+        telemetryRate: 1, chartMode: "line", serialSimulation: true, state: "SCANNING" },
+    ];
+    for (const renderModel of models) {
+      const value = { ...snapshot(), renderModel, moduleSlug: renderModel.kind,
+        moduleId: `junior-coder.${renderModel.kind}` };
+      expect(validateStaticProjectSnapshot(value)).toEqual([]);
+      Object.assign(renderModel, { source: "synthetic-private-value" });
+      expect(validateStaticProjectSnapshot(value)).toContain("unsafe-render-model");
+      expect(() => assertValidStaticProjectSnapshot(value)).toThrow(/^Invalid static project snapshot: unsafe-render-model$/u);
+    }
+    const value = snapshot();
+    if (value.renderModel.kind !== "adventure-mission-planner") throw Error("fixture");
+    Object.assign(value.renderModel.missions[0]!, { link: "https://example.invalid" });
+    expect(validateStaticProjectSnapshot(value)).toContain("unsafe-render-model");
+  });
+
+  it("fails closed on malformed deserialized records and collection entries", () => {
+    for (const invalid of [null, {}, [], false]) {
+      expect(validateStaticProjectSnapshot(invalid as StaticProjectSnapshotV1)).not.toEqual([]);
+      expect(validateStaticProjectGuardianApproval(invalid as StaticProjectGuardianApprovalV1)).not.toEqual([]);
+      expect(validateStaticProjectPublication(invalid as StaticProjectPublicationV1)).not.toEqual([]);
+    }
+    expect(validateStaticProjectPublicationRecord({ ...publication(), publicUrl: "not a URL" }))
+      .toContain("invalid-public-url");
+    const value = snapshot();
+    if (value.renderModel.kind !== "adventure-mission-planner") throw Error("fixture");
+    value.scan.checks[0] = null as never;
+    for (const malformed of [[null], Array(1), [{ title: [], day: "Sunday" }]]) {
+      value.renderModel.missions = malformed as never;
+      expect(validateStaticProjectSnapshot(value)).toEqual(
+        expect.arrayContaining(["scan-checks-incomplete", "unsafe-render-model"]),
+      );
+    }
+  });
+
+  it("validates historical terminal states without making them published", () => {
+    for (const record of [
+      { ...publication(), state: "expired" as const, renewedAt },
+      { ...publication(), state: "unpublished" as const, unpublishedAt, renewedAt },
+    ]) {
+      expect(validateStaticProjectPublicationRecord(record)).toEqual([]);
+      expect(validateStaticProjectPublicationEvidence(snapshot(), approval(), record)).toEqual([]);
+      expect(validateStaticProjectPublication(record)).toContain("published-state-required");
+      expect(() => assertValidStaticProjectPublication(record)).toThrow(/published-state-required/u);
+    }
+    expect(validateStaticProjectPublication({ ...publication(), renewedAt })).toEqual([]);
+  });
+
+  it("accepts an explicit withdrawal after expiry without reviving the publication", () => {
+    const record = { ...publication(), state: "unpublished" as const, unpublishedAt: "2026-12-01T00:00:00Z" };
+    expect(validateStaticProjectPublicationRecord(record)).toEqual([]);
+    expect(validateStaticProjectPublication(record)).toEqual(["published-state-required"]);
+  });
+
+  it("returns issues for malformed timestamp values even when another timestamp is present", () => {
+    const malformed = { toString: "synthetic" } as unknown as string;
+    expect(validateStaticProjectPublicationRecord({
+      ...publication(), renewedAt: null as never, expiresAt: malformed,
+    })).toEqual(expect.arrayContaining(["invalid-lifecycle-timestamp", "invalid-publication-expiry"]));
+    expect(validateStaticProjectPublicationRecord({
+      ...publication(), state: "unpublished", renewedAt: malformed, unpublishedAt,
+    })).toContain("invalid-lifecycle-timestamp");
+    expect(validateStaticProjectPublicationRecord({ ...publication(), publishedAt: malformed, renewedAt }))
+      .toContain("invalid-published-at");
+  });
+
+  it("rejects contradictory lifecycle states and dates", () => {
+    for (const patch of [
+      { state: "unknown" }, { state: "unpublished" }, { unpublishedAt },
+      { state: "expired", unpublishedAt }, { renewedAt: earlier },
+      { renewedAt: publication().expiresAt }, { renewedAt: "invalid" },
+      { state: "unpublished", unpublishedAt: earlier },
+      { state: "unpublished", renewedAt: unpublishedAt, unpublishedAt: renewedAt },
+      { state: "unpublished", unpublishedAt: "invalid" },
+      { expiresAt: publication().publishedAt }, { publishedAt: "invalid" },
+    ]) {
+      const record = { ...publication(), ...patch } as StaticProjectPublicationV1;
+      expect(validateStaticProjectPublicationRecord(record)).not.toEqual([]);
+      expect(validateStaticProjectPublication(record)).not.toEqual([]);
+    }
+  });
+
+  it("binds valid individual records to the same snapshot and approval", () => {
+    const validate = validateStaticProjectPublicationEvidence;
+    const otherId = "snapshot_0123456789ABCDEFGHJKMNPQRT";
+    expect(validate(snapshot(), approval(), publication())).toEqual([]);
+    expect(validate(snapshot(), { ...approval(), snapshotId: otherId }, publication()))
+      .toContain("snapshot-id-mismatch");
+    expect(validate(snapshot(), approval(), { ...publication(), snapshotId: otherId }))
+      .toContain("snapshot-id-mismatch");
+    expect(validate(snapshot(), { ...approval(), snapshotDigest: digest }, publication()))
+      .toContain("snapshot-digest-mismatch");
+    expect(validate(snapshot(), approval(), { ...publication(), snapshotDigest: digest }))
+      .toContain("snapshot-digest-mismatch");
+    expect(validate(snapshot(), approval(), { ...publication(), approvalId: approval().approvalId + "x" }))
+      .toContain("approval-id-mismatch");
+    expect(validate(snapshot(), { ...approval(), approvedAt: earlier }, publication()))
+      .toContain("invalid-lifecycle-timestamp");
+    expect(validate(snapshot(), approval(), { ...publication(), publishedAt: earlier }))
+      .toContain("invalid-lifecycle-timestamp");
+    expect(validate({ ...snapshot(), assessmentScore: 0 }, approval(), publication()))
+      .toContain("assessment-score-incomplete");
+    expect(validate(snapshot(), null as never, publication())).toContain("invalid-schema-version");
   });
 });
