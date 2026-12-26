@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 - **Added**
+  - (placeholder)
+
+- **Changed**
+  - (placeholder)
+
+- **Fixed**
+  - (placeholder)
+
+- **Security**
+  - (placeholder)
+
+## [0.9.0] - 2026-12-26
+
+- **Added**
   - Added static publication record and evidence validators for historical states and exact Guardian approval bindings (#56).
 
 - **Changed**
@@ -904,3 +918,4 @@ All notable changes to this project are documented in this file.
 [0.8.7]: https://github.com/Plasius-LTD/learning/releases/tag/v0.8.7
 [0.8.8]: https://github.com/Plasius-LTD/learning/releases/tag/v0.8.8
 [0.8.9]: https://github.com/Plasius-LTD/learning/releases/tag/v0.8.9
+[0.9.0]: https://github.com/Plasius-LTD/learning/releases/tag/v0.9.0
