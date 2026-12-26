@@ -5,13 +5,13 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 - **Added**
-  - (placeholder)
+  - Added static publication record and evidence validators for historical states and exact Guardian approval bindings (#56).
 
 - **Changed**
   - (placeholder)
 
 - **Fixed**
-  - (placeholder)
+  - Reject unexpected render-model fields and contradictory publication timestamps, including malformed deserialized dates (#56).
 
 - **Security**
   - (placeholder)

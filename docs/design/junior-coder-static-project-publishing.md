@@ -31,3 +31,24 @@ optional lifecycle evidence and may not change the snapshot binding.
 The package contains no HTTP routes, cookies, accounts, family relationships,
 database client, cloud SDK, HTML renderer, analytics or search index. Those
 belong to consuming applications and must fail closed independently.
+
+## Record validation and delivery
+
+A valid history can contain a withdrawn or expired pointer. Use
+`validateStaticProjectPublicationRecord` for one record and
+`validateStaticProjectPublicationEvidence` for the complete snapshot,
+approval and publication. The latter checks each record before comparing
+snapshot IDs, snapshot digests, approval IDs and timestamps. Equal event
+times are valid when the host records several steps at once.
+
+- Creation precedes or coincides with approval, which precedes or coincides
+  with publication. Expiry must be strictly later than publication.
+- A recorded renewal must be at or after publication and before the effective
+  expiry. A withdrawal must be at or after the last renewal or publication.
+- Only `unpublished` requires and permits `unpublishedAt`. A withdrawal marker
+  may supersede expiry. Neither `published` nor `expired` carries that marker.
+
+These checks never consult a clock. The original publication validator and
+assertion still require the published state. Hosts also check the authoritative
+clock, effective expiry, current withdrawal evidence and authorization before
+serving. A structurally valid record may already be out of date.

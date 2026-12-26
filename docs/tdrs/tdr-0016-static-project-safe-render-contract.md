@@ -27,3 +27,12 @@ Package tests cover valid records, incomplete assessment, mandatory-safety
 failure, missing scan evidence, module/render mismatch, values outside the
 allow-list, stale approval statements, insecure URLs, slug mismatch and invalid
 publication lifecycles.
+
+## Closed render fields
+
+Validate exact own fields for each render variant and every mission entry.
+Reject extra keys instead of silently dropping them, since changing the
+reviewed representation would invalidate the evidence. Invalid values
+produce fixed issue codes without echoing private data. See the
+[lifecycle rules](../design/junior-coder-static-project-publishing.md) for
+the separate record and evidence checks.
